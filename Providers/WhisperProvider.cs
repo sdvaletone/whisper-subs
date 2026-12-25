@@ -598,7 +598,8 @@ namespace WhisperSubs.Providers
         /// <param name="srtContent">Raw SRT text.</param>
         /// <param name="speechSegments">Detected speech regions (seconds), each (Start,End); the gaps
         /// between them are silence. May be unsorted; treat defensively. Empty => return input unchanged.</param>
-        public static string AlignSrtToSpeech(string srtContent, IReadOnlyList<(double Start, double End)> speechSegments)
+        /// <param name="onlyLongerThan">Leave subtitles this long (seconds) or shorter where they are.</param>
+        public static string AlignSrtToSpeech(string srtContent, IReadOnlyList<(double Start, double End)> speechSegments, double onlyLongerThan = 0)
         {
             if (string.IsNullOrWhiteSpace(srtContent) || speechSegments == null || speechSegments.Count == 0)
                 return srtContent;
@@ -652,7 +653,7 @@ namespace WhisperSubs.Providers
                 var newStart = origStart;
 
                 // "In speech" test: origStart sits inside some speech segment (with a tiny tolerance).
-                bool inSpeech = false;
+                bool inSpeech = origEnd - origStart <= onlyLongerThan;
                 foreach (var seg in segments)
                 {
                     if (seg.Start - 0.001 <= origStart && origStart <= seg.End + 0.001)

@@ -30,4 +30,16 @@ public class CapCueDurationTests
         => Assert.Equal(
             "1\r\n00:00:01,000 --> 00:00:08,000\r\nHi\r\n",
             WhisperProvider.CapCueDuration("1\r\n00:00:01,000 --> 00:01:00,000\r\nHi\r\n", 7));
+
+    [Fact]
+    public void OnlyLongLines_MoveToTheSpeech_BeforeTheLimitApplies()
+    {
+        var srt = "1\n00:00:00,000 --> 00:00:05,000\nShort\n\n2\n00:00:06,000 --> 00:00:28,000\nLong\n\n";
+        var speech = new List<(double Start, double End)> { (3, 5), (25, 28) };
+
+        var result = WhisperProvider.CapCueDuration(WhisperProvider.AlignSrtToSpeech(srt, speech, onlyLongerThan: 7), 7);
+
+        Assert.Contains("00:00:00,000 --> 00:00:05,000", result);
+        Assert.Contains("00:00:25,000 --> 00:00:28,000", result);
+    }
 }
