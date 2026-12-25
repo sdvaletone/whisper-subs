@@ -69,4 +69,10 @@ public class SplitLongCuesTests
 
         Assert.Equal(2, result.Trim().Split("\n\n").Length);
     }
+
+    [Fact]
+    public void BlankLookingLines_AreDropped_BeforeAnythingReadsTheEntries()
+        => Assert.Equal(
+            "1\r\n00:00:01,000 --> 00:00:03,000\r\nab\r\ncd\r\n\r\n",
+            WhisperProvider.DropBlankLookingLines("1\r\n00:00:01,000 --> 00:00:03,000\r\nab\r\n\u3000 \r\ncd\r\n\r\n"));
 }

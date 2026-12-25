@@ -836,6 +836,13 @@ namespace WhisperSubs.Providers
             return parts;
         }
 
+        /// <summary>
+        /// Drops lines holding only a full-width space. They look empty, so every later step would
+        /// take one for the end of the entry and lose the text after it.
+        /// </summary>
+        public static string DropBlankLookingLines(string srtContent)
+            => string.IsNullOrEmpty(srtContent) ? srtContent : Regex.Replace(srtContent, @"(?m)^[^\S\r\n]*\u3000[^\S\r\n]*\r?\n", "");
+
         private static double SrtTimeToSeconds(string timestamp)
         {
             var match = Regex.Match(timestamp, @"(\d{2}):(\d{2}):(\d{2}),(\d{3})");

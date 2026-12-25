@@ -2182,6 +2182,7 @@ namespace WhisperSubs.Controller
             if (string.IsNullOrWhiteSpace(srtContent)) return srtContent;
 
             var config = Plugin.Instance?.Configuration;
+            srtContent = WhisperProvider.DropBlankLookingLines(srtContent);
 
             // Align first while both inputs are zero-based against the extracted WAV.
             // Provider-owned (VAD) timing is left alone, except for lines long enough to be cut below:
