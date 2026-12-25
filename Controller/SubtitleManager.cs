@@ -516,8 +516,9 @@ namespace WhisperSubs.Controller
 
                 if (resumeOffsetSeconds > 0 && !string.IsNullOrWhiteSpace(existingSrt))
                 {
-                    var offsetContent = WhisperProvider.OffsetSrt(srtContent, resumeOffsetSeconds, existingEntryCount + 1);
-                    srtContent = WhisperProvider.CapCueDuration(existingSrt, MaxCueSeconds).TrimEnd() + "\n\n" + offsetContent;
+                    var kept = FinishCues(existingSrt);
+                    var offsetContent = WhisperProvider.OffsetSrt(srtContent, resumeOffsetSeconds, WhisperProvider.CountSrtEntries(kept) + 1);
+                    srtContent = kept.TrimEnd() + "\n\n" + offsetContent;
                 }
 
                 await WriteTextAtomicAsync(srtPath, srtContent, CancellationToken.None);
@@ -1048,9 +1049,9 @@ namespace WhisperSubs.Controller
                         if (!string.IsNullOrWhiteSpace(srtContent))
                         {
                             var offsetContent = WhisperProvider.OffsetSrt(
-                                WhisperProvider.CapCueDuration(srtContent, MaxCueSeconds), segment.Start, entryNum);
+                                FinishCues(srtContent), segment.Start, entryNum);
                             forcedSrt.Append(offsetContent);
-                            entryNum += WhisperProvider.CountSrtEntries(srtContent);
+                            entryNum += WhisperProvider.CountSrtEntries(FinishCues(srtContent));
                         }
                     }
                     catch (Exception ex)
@@ -2148,6 +2149,13 @@ namespace WhisperSubs.Controller
         /// <summary>Longest time one subtitle stays on screen, the usual limit in subtitling guides.</summary>
         private const double MaxCueSeconds = 7;
 
+        /// <summary>Longest text in one subtitle: two lines of 42 characters.</summary>
+        private const int MaxCueChars = 84;
+
+        /// <summary>Splits long subtitles, then limits how long each stays up.</summary>
+        private static string FinishCues(string srtContent)
+            => WhisperProvider.CapCueDuration(WhisperProvider.SplitLongCues(srtContent, MaxCueChars), MaxCueSeconds);
+
         /// <summary>
         /// Applies timing corrections to a fresh transcription. Speech alignment runs while both
         /// the SRT and detected segments are in the extracted WAV's zero-based timebase; container
@@ -2203,7 +2211,7 @@ namespace WhisperSubs.Controller
             }
 
             // After alignment, so a start that moved forward keeps its full time on screen.
-            srtContent = WhisperProvider.CapCueDuration(srtContent, MaxCueSeconds);
+            srtContent = FinishCues(srtContent);
 
             // Map the aligned fresh SRT into playback time. On resume the caller anchors the tail at
             // resumeOffsetSeconds, so applying the selected stream's offset here would shift it twice.

@@ -731,6 +731,99 @@ namespace WhisperSubs.Providers
         private static readonly Regex CueTimingRegex =
             new(@"(?<=^[ \t]*)(\d{2}:\d{2}:\d{2},\d{3})[ \t]*-->[ \t]*(\d{2}:\d{2}:\d{2},\d{3})", RegexOptions.Multiline);
 
+        /// <summary>
+        /// Cuts a subtitle longer than <paramref name="maxChars"/> into even parts at word boundaries,
+        /// preferably after punctuation, sharing its time by length, and shows anything longer than half
+        /// of that on two lines. whisper-cli's own <c>--max-len</c> leaves scraps behind: a single word
+        /// on screen for a fraction of a second. Entries are renumbered; input that needs nothing is
+        /// returned as is.
+        /// </summary>
+        public static string SplitLongCues(string srtContent, int maxChars)
+        {
+            if (string.IsNullOrWhiteSpace(srtContent) || maxChars <= 0) return srtContent;
+
+            var cues = new List<(long Start, long End, string Text)>();
+            var changed = false;
+            foreach (var block in Regex.Split(srtContent.Replace("\r", ""), "\n[ \t]*\n"))
+            {
+                var lines = block.Trim('\n').Split('\n');
+                var timing = Array.FindIndex(lines, l => CueTimingRegex.IsMatch(l));
+                if (timing < 0) continue;
+
+                var match = CueTimingRegex.Match(lines[timing]);
+                var start = (long)Math.Round(SrtTimeToSeconds(match.Groups[1].Value) * 1000);
+                var end = (long)Math.Round(SrtTimeToSeconds(match.Groups[2].Value) * 1000);
+                var text = string.Join(' ', lines.Skip(timing + 1).Select(l => l.Trim()).Where(l => l.Length > 0));
+                if (text.Length <= maxChars / 2)
+                {
+                    cues.Add((start, end, string.Join('\n', lines.Skip(timing + 1))));
+                    continue;
+                }
+
+                var parts = SplitText(text, maxChars);
+                var total = parts.Sum(p => p.Length);
+                var done = 0;
+                var from = start;
+                foreach (var part in parts)
+                {
+                    done += part.Length;
+                    var to = start + (end - start) * done / total;
+                    var shown = part.Length > maxChars / 2 ? string.Join('\n', SplitText(part, (part.Length + 1) / 2, 2)) : part;
+                    changed |= parts.Count > 1 || shown != string.Join('\n', lines.Skip(timing + 1));
+                    cues.Add((from, to, shown));
+                    from = to;
+                }
+            }
+
+            if (!changed) return srtContent;
+
+            var result = new StringBuilder();
+            for (var i = 0; i < cues.Count; i++)
+            {
+                result.Append(i + 1).Append('\n')
+                    .Append(SecondsToSrtTime(cues[i].Start / 1000.0 + 0.0001)).Append(" --> ")
+                    .Append(SecondsToSrtTime(cues[i].End / 1000.0 + 0.0001)).Append('\n')
+                    .Append(cues[i].Text).Append("\n\n");
+            }
+
+            return result.ToString();
+        }
+
+        /// <summary>
+        /// Splits at spaces into parts of about equal length. <paramref name="count"/> fixes the number
+        /// of parts (a two-line layout); otherwise as many as keep each within <paramref name="size"/>.
+        /// A stretch with no usable space stays whole.
+        /// </summary>
+        private static List<string> SplitText(string text, int size, int count = 0)
+        {
+            var parts = new List<string>();
+            var rest = text;
+            while (count > 0 ? parts.Count < count - 1 : rest.Length > size)
+            {
+                var left = count > 0 ? count - parts.Count : (rest.Length + size - 1) / size;
+                var target = rest.Length / left;
+                var best = -1;
+                var bestScore = double.MaxValue;
+                for (var i = rest.IndexOf(' '); i > 0; i = rest.IndexOf(' ', i + 1))
+                {
+                    if (count == 0 && i > size) break;
+                    var score = Math.Abs(i - target) - (",.;:?!".Contains(rest[i - 1]) ? target / 4.0 : 0);
+                    if (score < bestScore)
+                    {
+                        best = i;
+                        bestScore = score;
+                    }
+                }
+
+                if (best < 0) break;
+                parts.Add(rest[..best]);
+                rest = rest[(best + 1)..];
+            }
+
+            parts.Add(rest);
+            return parts;
+        }
+
         private static double SrtTimeToSeconds(string timestamp)
         {
             var match = Regex.Match(timestamp, @"(\d{2}):(\d{2}):(\d{2}),(\d{3})");
