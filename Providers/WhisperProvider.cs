@@ -708,6 +708,28 @@ namespace WhisperSubs.Providers
             return result.ToString();
         }
 
+        /// <summary>
+        /// Shortens any subtitle that stays on screen longer than <paramref name="maxSeconds"/>, by
+        /// moving its END earlier. With VAD on, whisper-cli stretches a segment across the silence it
+        /// skipped, so a short line could stay up for minutes. Starts, text, numbering and entries
+        /// already within the limit are untouched.
+        /// </summary>
+        public static string CapCueDuration(string srtContent, double maxSeconds)
+        {
+            if (string.IsNullOrWhiteSpace(srtContent) || maxSeconds <= 0) return srtContent;
+
+            return CueTimingRegex.Replace(srtContent, match =>
+            {
+                var start = match.Groups[1].Value;
+                return SrtTimeToSeconds(match.Groups[2].Value) - SrtTimeToSeconds(start) <= maxSeconds
+                    ? match.Value
+                    : $"{start} --> {OffsetTimestamp(start, maxSeconds)}";
+            });
+        }
+
+        private static readonly Regex CueTimingRegex =
+            new(@"(?<=^[ \t]*)(\d{2}:\d{2}:\d{2},\d{3})[ \t]*-->[ \t]*(\d{2}:\d{2}:\d{2},\d{3})", RegexOptions.Multiline);
+
         private static double SrtTimeToSeconds(string timestamp)
         {
             var match = Regex.Match(timestamp, @"(\d{2}):(\d{2}):(\d{2}),(\d{3})");

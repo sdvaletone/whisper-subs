@@ -2144,6 +2144,9 @@ namespace WhisperSubs.Controller
                     + audioStartTime
                     - containerStartTime);
 
+        /// <summary>Longest time one subtitle stays on screen, the usual limit in subtitling guides.</summary>
+        private const double MaxCueSeconds = 7;
+
         /// <summary>
         /// Applies timing corrections to a fresh transcription. Speech alignment runs while both
         /// the SRT and detected segments are in the extracted WAV's zero-based timebase; container
@@ -2195,6 +2198,9 @@ namespace WhisperSubs.Controller
                         Path.GetFileName(mediaPath));
                 }
             }
+
+            // After alignment, so a start that moved forward keeps its full time on screen.
+            srtContent = WhisperProvider.CapCueDuration(srtContent, MaxCueSeconds);
 
             // Map the aligned fresh SRT into playback time. On resume the caller anchors the tail at
             // resumeOffsetSeconds, so applying the selected stream's offset here would shift it twice.
