@@ -1903,6 +1903,10 @@
                                 div.appendChild(label);
                                 container.appendChild(div);
                             });
+                            if (WhisperSubsConfig._loadedForm) {
+                                WhisperSubsConfig._loadedForm.EnabledLibraries =
+                                    WhisperSubsConfig.readForm(container.closest('[data-role="page"]')).EnabledLibraries;
+                            }
                         })
                         .catch(function (err) {
                             console.error('WhisperSubs: error loading library selector', err);
@@ -1912,6 +1916,7 @@
                 // ── Config load / save ───────────────────────────────────
 
                 loadConfiguration: function (page) {
+                    WhisperSubsConfig._loadedForm = null;
                     ApiClient.getPluginConfiguration(WhisperSubsConfig.pluginId).then(function (config) {
                         WhisperSubsConfig._pluginConfig = config;
                         if (config) {
@@ -1970,98 +1975,116 @@
                             page.querySelector('#chkEnableLocalWorker').checked = config.EnableLocalWorker !== false;
                             WhisperSubsConfig.renderWorkers(config.Workers || []);
                             updateTranslationVisibility();
+                            WhisperSubsConfig._loadedForm = WhisperSubsConfig.readForm(page);
                         }
                             WhisperSubsConfig.loadLibraries();
                         WhisperSubsConfig.loadLibrarySelector(config ? config.EnabledLibraries || [] : []);
                     });
                 },
 
+                readForm: function (page) {
+                    var config = {};
+                    config.WhisperBinaryPath = page.querySelector('#txtWhisperBinaryPath').value;
+                    config.WhisperModelPath = page.querySelector('#txtWhisperModelPath').value;
+                    config.WhisperThreadCount = parseInt(page.querySelector('#txtWhisperThreadCount').value, 10) || 0;
+                    config.SubtitleMaxLineLength = Math.max(0, parseInt(page.querySelector('#txtSubtitleMaxLineLength').value, 10) || 0);
+                    config.CustomWhisperArgs = (page.querySelector('#txtCustomWhisperArgs').value || '').trim();
+                    config.RemoteWhisperApiUrl = (page.querySelector('#txtRemoteWhisperApiUrl').value || '').trim();
+                    config.RemoteWhisperModel = (page.querySelector('#txtRemoteWhisperModel').value || '').trim() || 'Systran/faster-whisper-large-v3';
+                    config.RemoteWhisperApiKey = (page.querySelector('#txtRemoteWhisperApiKey').value || '').trim();
+                    config.DefaultLanguage = page.querySelector('#selectDefaultLanguage').value || 'auto';
+                    config.AudioLanguageSelection = page.querySelector('#selectAudioLanguageSelection').value || 'All';
+                    config.SubtitleMode = parseInt(page.querySelector('#selectSubtitleMode').value, 10) || 0;
+                    config.SubtitleLabel = (page.querySelector('#txtSubtitleLabel').value || '').trim() || 'WhisperSubs';
+                    config.SubtitleFilenameTemplate = (page.querySelector('#txtSubtitleFilenameTemplate').value || '').trim() || '{name}.{lang}.{label}{.type}';
+                    config.EnableAutoGeneration = page.querySelector('#chkEnableAutoGeneration').checked;
+                    config.EnableLyricsGeneration = page.querySelector('#chkEnableLyricsGeneration').checked;
+                    var subtitleMode = parseInt(page.querySelector('#selectSubtitleMode').value, 10) || 0;
+                    config.EnableTranslation = subtitleMode !== 3 && page.querySelector('#chkEnableTranslation').checked;
+                    config.PauseOnPlayback = page.querySelector('#chkPauseOnPlayback').checked;
+                    config.SkipIfSubtitleExists = page.querySelector('#chkSkipIfSubtitleExists').checked;
+                    config.IgnoreForcedSubtitles = page.querySelector('#chkIgnoreForcedSubtitles').checked;
+                    config.GenerateOriginalLanguageSubtitles = page.querySelector('#chkGenerateOriginalLanguageSubtitles').checked;
+                    config.CountImageSubtitlesAsPresent = page.querySelector('#chkCountImageSubtitlesAsPresent').checked;
+                    config.CacheSkippedItems = page.querySelector('#chkCacheSkippedItems').checked;
+                    var skipDaysRaw = (page.querySelector('#numSkipCacheExpiryDays').value || '').trim();
+                    var skipDays = parseInt(skipDaysRaw, 10);
+                    config.SkipCacheExpiryDays = (skipDaysRaw === '' || isNaN(skipDays) || skipDays < 0) ? 30 : skipDays;
+                    config.EnableVad = page.querySelector('#chkEnableVad').checked;
+                    config.AlignSubtitlesToSpeech = page.querySelector('#chkAlignSubtitlesToSpeech').checked;
+                    config.AlignSubtitlesToSpeechWithVad = page.querySelector('#chkAlignSubtitlesToSpeechWithVad').checked;
+                    config.VadModelVersion = page.querySelector('#selectVadModelVersion').value || 'v5.1.2';
+                    var vadNumField = function (sel, isInt) {
+                        var raw = (page.querySelector(sel).value || '').trim();
+                        if (raw === '') return -1;
+                        var n = isInt ? parseInt(raw, 10) : parseFloat(raw);
+                        return isNaN(n) ? -1 : n;
+                    };
+                    config.VadThreshold = vadNumField('#numVadThreshold', false);
+                    config.VadMinSpeechDurationMs = vadNumField('#numVadMinSpeechDurationMs', true);
+                    config.VadMinSilenceDurationMs = vadNumField('#numVadMinSilenceDurationMs', true);
+                    config.VadMaxSpeechDurationS = vadNumField('#numVadMaxSpeechDurationS', false);
+                    config.VadSpeechPadMs = vadNumField('#numVadSpeechPadMs', true);
+                    config.VadSamplesOverlap = vadNumField('#numVadSamplesOverlap', false);
+                    config.CompensateAudioOffset = page.querySelector('#chkCompensateAudioOffset').checked;
+                    config.EnableVocalSeparation = page.querySelector('#chkEnableVocalSeparation').checked;
+                    config.VocalSeparationBinaryPath = (page.querySelector('#txtVocalSeparationBinaryPath').value || '').trim();
+                    config.VocalSeparationModelPath = (page.querySelector('#txtVocalSeparationModelPath').value || '').trim();
+                    var roformerOverlapRaw = (page.querySelector('#numVocalSeparationOverlap').value || '').trim();
+                    var roformerOverlap = parseInt(roformerOverlapRaw, 10);
+                    config.VocalSeparationOverlap = (roformerOverlapRaw === '' || isNaN(roformerOverlap) || roformerOverlap < 1 || roformerOverlap > 8) ? 0 : roformerOverlap;
+                    var roformerChunkRaw = (page.querySelector('#numVocalSeparationChunkSize').value || '').trim();
+                    var roformerChunk = parseInt(roformerChunkRaw, 10);
+                    config.VocalSeparationChunkSize = (roformerChunkRaw === '' || isNaN(roformerChunk) || roformerChunk <= 0) ? -1 : roformerChunk;
+
+                    // ── Requests & priority (#112) ──
+                    config.AllowUserRequests = page.querySelector('#chkAllowUserRequests').checked;
+                    config.AutoApproveUserRequests = page.querySelector('#chkAutoApproveUserRequests').checked;
+                    config.AdminRequestTier = page.querySelector('#selectAdminRequestTier').value || 'High';
+                    config.UserRequestTier = page.querySelector('#selectUserRequestTier').value || 'Medium';
+                    config.BackgroundSweepTier = page.querySelector('#selectBackgroundSweepTier').value || 'Background';
+                    var reqIntField = function (sel, def, min) {
+                        var raw = (page.querySelector(sel).value || '').trim();
+                        var n = parseInt(raw, 10);
+                        return (raw === '' || isNaN(n) || n < min) ? def : n;
+                    };
+                    config.UserRequestDailyQuota = reqIntField('#numUserRequestDailyQuota', 5, 0);
+                    config.UserRequestQuotaWindowHours = reqIntField('#numUserRequestQuotaWindowHours', 24, 1);
+                    config.UserRequestActiveCap = reqIntField('#numUserRequestActiveCap', 3, 0);
+                    config.UserRequestMaxItemsPerRequest = reqIntField('#numUserRequestMaxItemsPerRequest', 200, 1);
+                    config.UserRequestGlobalCap = reqIntField('#numUserRequestGlobalCap', 500, 0);
+
+                    // Worker pool (v4.0). Fully-blank rows are dropped; numbers are coerced.
+                    config.EnableLocalWorker = page.querySelector('#chkEnableLocalWorker').checked;
+                    config.Workers = WhisperSubsConfig.collectWorkers(page);
+
+                    // Collect enabled libraries from checkboxes
+                    var libraryCheckboxes = page.querySelectorAll('.chkLibrary');
+                    config.EnabledLibraries = [];
+                    libraryCheckboxes.forEach(function (cb) {
+                        if (cb.checked) config.EnabledLibraries.push(cb.value);
+                    });
+                    return config;
+                },
+
                 saveConfiguration: function (page) {
+                    var loaded = WhisperSubsConfig._loadedForm;
+                    if (!loaded) {
+                        Dashboard.alert('The settings have not finished loading, so nothing was saved. Reload the page and try again.');
+                        return;
+                    }
                     ApiClient.getPluginConfiguration(WhisperSubsConfig.pluginId).then(function (config) {
                         var wasAutoGenEnabled = config.EnableAutoGeneration;
-                        config.WhisperBinaryPath = page.querySelector('#txtWhisperBinaryPath').value;
-                        config.WhisperModelPath = page.querySelector('#txtWhisperModelPath').value;
-                        config.WhisperThreadCount = parseInt(page.querySelector('#txtWhisperThreadCount').value, 10) || 0;
-                        config.SubtitleMaxLineLength = Math.max(0, parseInt(page.querySelector('#txtSubtitleMaxLineLength').value, 10) || 0);
-                        config.CustomWhisperArgs = (page.querySelector('#txtCustomWhisperArgs').value || '').trim();
-                        config.RemoteWhisperApiUrl = (page.querySelector('#txtRemoteWhisperApiUrl').value || '').trim();
-                        config.RemoteWhisperModel = (page.querySelector('#txtRemoteWhisperModel').value || '').trim() || 'Systran/faster-whisper-large-v3';
-                        config.RemoteWhisperApiKey = (page.querySelector('#txtRemoteWhisperApiKey').value || '').trim();
-                        config.DefaultLanguage = page.querySelector('#selectDefaultLanguage').value || 'auto';
-                        config.AudioLanguageSelection = page.querySelector('#selectAudioLanguageSelection').value || 'All';
-                        config.SubtitleMode = parseInt(page.querySelector('#selectSubtitleMode').value, 10) || 0;
-                        config.SubtitleLabel = (page.querySelector('#txtSubtitleLabel').value || '').trim() || 'WhisperSubs';
-                        config.SubtitleFilenameTemplate = (page.querySelector('#txtSubtitleFilenameTemplate').value || '').trim() || '{name}.{lang}.{label}{.type}';
-                        config.EnableAutoGeneration = page.querySelector('#chkEnableAutoGeneration').checked;
-                        config.EnableLyricsGeneration = page.querySelector('#chkEnableLyricsGeneration').checked;
-                        var subtitleMode = parseInt(page.querySelector('#selectSubtitleMode').value, 10) || 0;
-                        config.EnableTranslation = subtitleMode !== 3 && page.querySelector('#chkEnableTranslation').checked;
-                        config.PauseOnPlayback = page.querySelector('#chkPauseOnPlayback').checked;
-                        config.SkipIfSubtitleExists = page.querySelector('#chkSkipIfSubtitleExists').checked;
-                        config.IgnoreForcedSubtitles = page.querySelector('#chkIgnoreForcedSubtitles').checked;
-                        config.GenerateOriginalLanguageSubtitles = page.querySelector('#chkGenerateOriginalLanguageSubtitles').checked;
-                        config.CountImageSubtitlesAsPresent = page.querySelector('#chkCountImageSubtitlesAsPresent').checked;
-                        config.CacheSkippedItems = page.querySelector('#chkCacheSkippedItems').checked;
-                        var skipDaysRaw = (page.querySelector('#numSkipCacheExpiryDays').value || '').trim();
-                        var skipDays = parseInt(skipDaysRaw, 10);
-                        config.SkipCacheExpiryDays = (skipDaysRaw === '' || isNaN(skipDays) || skipDays < 0) ? 30 : skipDays;
-                        config.EnableVad = page.querySelector('#chkEnableVad').checked;
-                        config.AlignSubtitlesToSpeech = page.querySelector('#chkAlignSubtitlesToSpeech').checked;
-                        config.AlignSubtitlesToSpeechWithVad = page.querySelector('#chkAlignSubtitlesToSpeechWithVad').checked;
-                        config.VadModelVersion = page.querySelector('#selectVadModelVersion').value || 'v5.1.2';
-                        var vadNumField = function (sel, isInt) {
-                            var raw = (page.querySelector(sel).value || '').trim();
-                            if (raw === '') return -1;
-                            var n = isInt ? parseInt(raw, 10) : parseFloat(raw);
-                            return isNaN(n) ? -1 : n;
-                        };
-                        config.VadThreshold = vadNumField('#numVadThreshold', false);
-                        config.VadMinSpeechDurationMs = vadNumField('#numVadMinSpeechDurationMs', true);
-                        config.VadMinSilenceDurationMs = vadNumField('#numVadMinSilenceDurationMs', true);
-                        config.VadMaxSpeechDurationS = vadNumField('#numVadMaxSpeechDurationS', false);
-                        config.VadSpeechPadMs = vadNumField('#numVadSpeechPadMs', true);
-                        config.VadSamplesOverlap = vadNumField('#numVadSamplesOverlap', false);
-                        config.CompensateAudioOffset = page.querySelector('#chkCompensateAudioOffset').checked;
-                        config.EnableVocalSeparation = page.querySelector('#chkEnableVocalSeparation').checked;
-                        config.VocalSeparationBinaryPath = (page.querySelector('#txtVocalSeparationBinaryPath').value || '').trim();
-                        config.VocalSeparationModelPath = (page.querySelector('#txtVocalSeparationModelPath').value || '').trim();
-                        var roformerOverlapRaw = (page.querySelector('#numVocalSeparationOverlap').value || '').trim();
-                        var roformerOverlap = parseInt(roformerOverlapRaw, 10);
-                        config.VocalSeparationOverlap = (roformerOverlapRaw === '' || isNaN(roformerOverlap) || roformerOverlap < 1 || roformerOverlap > 8) ? 0 : roformerOverlap;
-                        var roformerChunkRaw = (page.querySelector('#numVocalSeparationChunkSize').value || '').trim();
-                        var roformerChunk = parseInt(roformerChunkRaw, 10);
-                        config.VocalSeparationChunkSize = (roformerChunkRaw === '' || isNaN(roformerChunk) || roformerChunk <= 0) ? -1 : roformerChunk;
-
-                        // ── Requests & priority (#112) ──
-                        config.AllowUserRequests = page.querySelector('#chkAllowUserRequests').checked;
-                        config.AutoApproveUserRequests = page.querySelector('#chkAutoApproveUserRequests').checked;
-                        config.AdminRequestTier = page.querySelector('#selectAdminRequestTier').value || 'High';
-                        config.UserRequestTier = page.querySelector('#selectUserRequestTier').value || 'Medium';
-                        config.BackgroundSweepTier = page.querySelector('#selectBackgroundSweepTier').value || 'Background';
-                        var reqIntField = function (sel, def, min) {
-                            var raw = (page.querySelector(sel).value || '').trim();
-                            var n = parseInt(raw, 10);
-                            return (raw === '' || isNaN(n) || n < min) ? def : n;
-                        };
-                        config.UserRequestDailyQuota = reqIntField('#numUserRequestDailyQuota', 5, 0);
-                        config.UserRequestQuotaWindowHours = reqIntField('#numUserRequestQuotaWindowHours', 24, 1);
-                        config.UserRequestActiveCap = reqIntField('#numUserRequestActiveCap', 3, 0);
-                        config.UserRequestMaxItemsPerRequest = reqIntField('#numUserRequestMaxItemsPerRequest', 200, 1);
-                        config.UserRequestGlobalCap = reqIntField('#numUserRequestGlobalCap', 500, 0);
-
-                        // Worker pool (v4.0). Fully-blank rows are dropped; numbers are coerced.
-                        config.EnableLocalWorker = page.querySelector('#chkEnableLocalWorker').checked;
-                        config.Workers = WhisperSubsConfig.collectWorkers(page);
-
-                        // Collect enabled libraries from checkboxes
-                        var libraryCheckboxes = page.querySelectorAll('.chkLibrary');
-                        config.EnabledLibraries = [];
-                        libraryCheckboxes.forEach(function (cb) {
-                            if (cb.checked) config.EnabledLibraries.push(cb.value);
+                        // Write only what was edited on this page. Copying every field would put
+                        // stale or blank values over settings changed elsewhere since it loaded.
+                        var form = WhisperSubsConfig.readForm(page);
+                        Object.keys(form).forEach(function (key) {
+                            if (JSON.stringify(form[key]) !== JSON.stringify(loaded[key])) config[key] = form[key];
                         });
 
                         ApiClient.updatePluginConfiguration(WhisperSubsConfig.pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
+                            WhisperSubsConfig._loadedForm = form;
                             WhisperSubsConfig.renderDownloadedModels();
                             if (config.EnableAutoGeneration && !wasAutoGenEnabled) {
                                 ApiClient.ajax({
