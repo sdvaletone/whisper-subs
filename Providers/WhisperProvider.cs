@@ -598,7 +598,8 @@ namespace WhisperSubs.Providers
         /// <param name="srtContent">Raw SRT text.</param>
         /// <param name="speechSegments">Detected speech regions (seconds), each (Start,End); the gaps
         /// between them are silence. May be unsorted; treat defensively. Empty => return input unchanged.</param>
-        public static string AlignSrtToSpeech(string srtContent, IReadOnlyList<(double Start, double End)> speechSegments)
+        /// <param name="onlyLongerThan">Leave subtitles this long (seconds) or shorter where they are.</param>
+        public static string AlignSrtToSpeech(string srtContent, IReadOnlyList<(double Start, double End)> speechSegments, double onlyLongerThan = 0)
         {
             if (string.IsNullOrWhiteSpace(srtContent) || speechSegments == null || speechSegments.Count == 0)
                 return srtContent;
@@ -652,7 +653,7 @@ namespace WhisperSubs.Providers
                 var newStart = origStart;
 
                 // "In speech" test: origStart sits inside some speech segment (with a tiny tolerance).
-                bool inSpeech = false;
+                bool inSpeech = origEnd - origStart <= onlyLongerThan;
                 foreach (var seg in segments)
                 {
                     if (seg.Start - 0.001 <= origStart && origStart <= seg.End + 0.001)
@@ -707,6 +708,140 @@ namespace WhisperSubs.Providers
 
             return result.ToString();
         }
+
+        /// <summary>
+        /// Shortens any subtitle that stays on screen longer than <paramref name="maxSeconds"/>, by
+        /// moving its END earlier. With VAD on, whisper-cli stretches a segment across the silence it
+        /// skipped, so a short line could stay up for minutes. Starts, text, numbering and entries
+        /// already within the limit are untouched.
+        /// </summary>
+        public static string CapCueDuration(string srtContent, double maxSeconds)
+        {
+            if (string.IsNullOrWhiteSpace(srtContent) || maxSeconds <= 0) return srtContent;
+
+            return CueTimingRegex.Replace(srtContent, match =>
+            {
+                var start = match.Groups[1].Value;
+                return SrtTimeToSeconds(match.Groups[2].Value) - SrtTimeToSeconds(start) <= maxSeconds
+                    ? match.Value
+                    : $"{start} --> {OffsetTimestamp(start, maxSeconds)}";
+            });
+        }
+
+        private static readonly Regex CueTimingRegex =
+            new(@"(?<=^[ \t]*)(\d{2}:\d{2}:\d{2},\d{3})[ \t]*-->[ \t]*(\d{2}:\d{2}:\d{2},\d{3})", RegexOptions.Multiline);
+
+        /// <summary>
+        /// Cuts a subtitle longer than <paramref name="maxChars"/> into even parts at word boundaries,
+        /// preferably after punctuation, sharing its time by length, and shows anything longer than half
+        /// of that on two lines. whisper-cli's own <c>--max-len</c> leaves scraps behind: a single word
+        /// on screen for a fraction of a second. Entries are renumbered; input that needs nothing is
+        /// returned as is.
+        /// </summary>
+        public static string SplitLongCues(string srtContent, int maxChars, double maxSeconds = 0)
+        {
+            if (string.IsNullOrWhiteSpace(srtContent) || maxChars <= 0) return srtContent;
+
+            var cues = new List<(long Start, long End, string Text)>();
+            var changed = false;
+            foreach (var block in Regex.Split(srtContent.Replace("\r", ""), "\n[ \t]*\n"))
+            {
+                var lines = block.Trim('\n').Split('\n');
+                var timing = Array.FindIndex(lines, l => CueTimingRegex.IsMatch(l));
+                if (timing < 0) continue;
+
+                var match = CueTimingRegex.Match(lines[timing]);
+                var start = (long)Math.Round(SrtTimeToSeconds(match.Groups[1].Value) * 1000);
+                var end = (long)Math.Round(SrtTimeToSeconds(match.Groups[2].Value) * 1000);
+                // A line holding only a full-width space would read as the end of the entry later on.
+                var own = lines.Skip(timing + 1).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+                changed |= own.Count != lines.Length - timing - 1;
+                var text = Regex.Replace(string.Join(' ', own), @"\s+", " ").Trim();
+                if (text.Length <= maxChars / 2)
+                {
+                    cues.Add((start, end, string.Join('\n', own)));
+                    continue;
+                }
+
+                var parts = SplitText(text, maxChars);
+                // A stretched cue covers silence too. Share out no more than it takes to read the text,
+                // or the later parts would show long after they were said.
+                if (parts.Count > 1 && maxSeconds > 0)
+                {
+                    end = Math.Min(end, start + (long)(Math.Max(maxSeconds, text.Length / 15.0) * 1000));
+                }
+
+                var total = parts.Sum(p => p.Length);
+                var done = 0;
+                var from = start;
+                foreach (var part in parts)
+                {
+                    done += part.Length;
+                    var to = start + (end - start) * done / total;
+                    var shown = part.Length > maxChars / 2 ? string.Join('\n', SplitText(part, maxChars / 2, 2)) : part;
+                    changed |= parts.Count > 1 || shown != string.Join('\n', lines.Skip(timing + 1));
+                    cues.Add((from, to, shown));
+                    from = to;
+                }
+            }
+
+            if (!changed) return srtContent;
+
+            var result = new StringBuilder();
+            for (var i = 0; i < cues.Count; i++)
+            {
+                result.Append(i + 1).Append('\n')
+                    .Append(SecondsToSrtTime(cues[i].Start / 1000.0 + 0.0001)).Append(" --> ")
+                    .Append(SecondsToSrtTime(cues[i].End / 1000.0 + 0.0001)).Append('\n')
+                    .Append(cues[i].Text).Append("\n\n");
+            }
+
+            return result.ToString();
+        }
+
+        /// <summary>
+        /// Splits at spaces into parts of about equal length. <paramref name="count"/> fixes the number
+        /// of parts (a two-line layout), keeping each within <paramref name="size"/> where a space
+        /// allows; otherwise as many parts as that takes. Text with no space stays whole.
+        /// </summary>
+        private static List<string> SplitText(string text, int size, int count = 0)
+        {
+            var parts = new List<string>();
+            var rest = text;
+            while (count > 0 ? parts.Count < count - 1 : rest.Length > size)
+            {
+                var left = count > 0 ? count - parts.Count : (rest.Length + size - 1) / size;
+                var target = rest.Length / left;
+                var best = -1;
+                var bestScore = double.MaxValue;
+                for (var i = rest.IndexOf(' '); i > 0; i = rest.IndexOf(' ', i + 1))
+                {
+                    // Past the limit, only the first space counts, and only if none came before it.
+                    if (count == 0 && i > size && best >= 0) break;
+                    var tooLong = i > size || (count > 0 && rest.Length - i - 1 > size);
+                    var score = Math.Abs(i - target) - (",.;:?!".Contains(rest[i - 1]) ? target / 4.0 : 0) + (tooLong ? rest.Length : 0);
+                    if (score < bestScore)
+                    {
+                        best = i;
+                        bestScore = score;
+                    }
+                }
+
+                if (best < 0) break;
+                parts.Add(rest[..best]);
+                rest = rest[(best + 1)..];
+            }
+
+            parts.Add(rest);
+            return parts;
+        }
+
+        /// <summary>
+        /// Drops lines holding only a full-width space. They look empty, so every later step would
+        /// take one for the end of the entry and lose the text after it.
+        /// </summary>
+        public static string DropBlankLookingLines(string srtContent)
+            => string.IsNullOrEmpty(srtContent) ? srtContent : Regex.Replace(srtContent, @"(?m)^[^\S\r\n]*\u3000[^\S\r\n]*\r?\n", "");
 
         private static double SrtTimeToSeconds(string timestamp)
         {

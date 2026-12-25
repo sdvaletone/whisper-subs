@@ -123,7 +123,7 @@ namespace WhisperSubs.Configuration
         /// Applies to local whisper-cli and timestamped remote/worker output.
         ///
         /// Note: this is the older energy-based fallback. When <see cref="EnableVad"/> is on
-        /// (the default) this FFmpeg pass is skipped, because native VAD usually handles speech-onset
+        /// (the default) this FFmpeg pass covers only lines over 7 seconds, because native VAD usually handles speech-onset
         /// gaps — unless <see cref="AlignSubtitlesToSpeechWithVad"/> opts back into running it on top.
         /// </summary>
         public bool AlignSubtitlesToSpeech { get; set; } = true;
