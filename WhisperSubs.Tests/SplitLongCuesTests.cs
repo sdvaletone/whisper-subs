@@ -41,4 +41,32 @@ public class SplitLongCuesTests
 
         Assert.Equal(srt, WhisperProvider.SplitLongCues(srt, 84));
     }
+
+    [Fact]
+    public void StretchedCue_DoesNotShowItsSecondHalfMuchLater()
+    {
+        var text = string.Join(' ', System.Linq.Enumerable.Repeat("word", 30));
+
+        var result = WhisperProvider.SplitLongCues($"1\n00:00:10,000 --> 00:01:10,000\n{text}\n\n", 84, 7);
+
+        Assert.EndsWith(" --> 00:00:19,933", result.Trim().Split("\n\n")[^1].Split('\n')[1]);
+    }
+
+    [Fact]
+    public void FullWidthSpaces_AreBreaks_NotBlankLines()
+    {
+        var result = WhisperProvider.SplitLongCues("1\n00:00:01,000 --> 00:00:03,000\nab\n\u3000\ncd\n\n", 84);
+
+        Assert.DoesNotContain("\u3000", result);
+    }
+
+    [Fact]
+    public void FirstSpaceBeyondTheLimit_StillSplitsThere()
+    {
+        var text = new string('a', 100) + " " + new string('b', 20);
+
+        var result = WhisperProvider.SplitLongCues($"1\n00:00:01,000 --> 00:00:05,000\n{text}\n\n", 84);
+
+        Assert.Equal(2, result.Trim().Split("\n\n").Length);
+    }
 }

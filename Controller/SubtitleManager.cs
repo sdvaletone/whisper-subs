@@ -2154,7 +2154,7 @@ namespace WhisperSubs.Controller
 
         /// <summary>Splits long subtitles, then limits how long each stays up.</summary>
         private static string FinishCues(string srtContent)
-            => WhisperProvider.CapCueDuration(WhisperProvider.SplitLongCues(srtContent, MaxCueChars), MaxCueSeconds);
+            => WhisperProvider.CapCueDuration(WhisperProvider.SplitLongCues(srtContent, MaxCueChars, MaxCueSeconds), MaxCueSeconds);
 
         /// <summary>
         /// Applies timing corrections to a fresh transcription. Speech alignment runs while both

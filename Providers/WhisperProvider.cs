@@ -738,7 +738,7 @@ namespace WhisperSubs.Providers
         /// on screen for a fraction of a second. Entries are renumbered; input that needs nothing is
         /// returned as is.
         /// </summary>
-        public static string SplitLongCues(string srtContent, int maxChars)
+        public static string SplitLongCues(string srtContent, int maxChars, double maxSeconds = 0)
         {
             if (string.IsNullOrWhiteSpace(srtContent) || maxChars <= 0) return srtContent;
 
@@ -753,14 +753,24 @@ namespace WhisperSubs.Providers
                 var match = CueTimingRegex.Match(lines[timing]);
                 var start = (long)Math.Round(SrtTimeToSeconds(match.Groups[1].Value) * 1000);
                 var end = (long)Math.Round(SrtTimeToSeconds(match.Groups[2].Value) * 1000);
-                var text = string.Join(' ', lines.Skip(timing + 1).Select(l => l.Trim()).Where(l => l.Length > 0));
+                // A line holding only a full-width space would read as the end of the entry later on.
+                var own = lines.Skip(timing + 1).Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+                changed |= own.Count != lines.Length - timing - 1;
+                var text = Regex.Replace(string.Join(' ', own), @"\s+", " ").Trim();
                 if (text.Length <= maxChars / 2)
                 {
-                    cues.Add((start, end, string.Join('\n', lines.Skip(timing + 1))));
+                    cues.Add((start, end, string.Join('\n', own)));
                     continue;
                 }
 
                 var parts = SplitText(text, maxChars);
+                // A stretched cue covers silence too. Share out no more than it takes to read the text,
+                // or the later parts would show long after they were said.
+                if (parts.Count > 1 && maxSeconds > 0)
+                {
+                    end = Math.Min(end, start + (long)(Math.Max(maxSeconds, text.Length / 15.0) * 1000));
+                }
+
                 var total = parts.Sum(p => p.Length);
                 var done = 0;
                 var from = start;
@@ -768,7 +778,7 @@ namespace WhisperSubs.Providers
                 {
                     done += part.Length;
                     var to = start + (end - start) * done / total;
-                    var shown = part.Length > maxChars / 2 ? string.Join('\n', SplitText(part, (part.Length + 1) / 2, 2)) : part;
+                    var shown = part.Length > maxChars / 2 ? string.Join('\n', SplitText(part, maxChars / 2, 2)) : part;
                     changed |= parts.Count > 1 || shown != string.Join('\n', lines.Skip(timing + 1));
                     cues.Add((from, to, shown));
                     from = to;
@@ -791,8 +801,8 @@ namespace WhisperSubs.Providers
 
         /// <summary>
         /// Splits at spaces into parts of about equal length. <paramref name="count"/> fixes the number
-        /// of parts (a two-line layout); otherwise as many as keep each within <paramref name="size"/>.
-        /// A stretch with no usable space stays whole.
+        /// of parts (a two-line layout), keeping each within <paramref name="size"/> where a space
+        /// allows; otherwise as many parts as that takes. Text with no space stays whole.
         /// </summary>
         private static List<string> SplitText(string text, int size, int count = 0)
         {
@@ -806,8 +816,10 @@ namespace WhisperSubs.Providers
                 var bestScore = double.MaxValue;
                 for (var i = rest.IndexOf(' '); i > 0; i = rest.IndexOf(' ', i + 1))
                 {
-                    if (count == 0 && i > size) break;
-                    var score = Math.Abs(i - target) - (",.;:?!".Contains(rest[i - 1]) ? target / 4.0 : 0);
+                    // Past the limit, only the first space counts, and only if none came before it.
+                    if (count == 0 && i > size && best >= 0) break;
+                    var tooLong = i > size || (count > 0 && rest.Length - i - 1 > size);
+                    var score = Math.Abs(i - target) - (",.;:?!".Contains(rest[i - 1]) ? target / 4.0 : 0) + (tooLong ? rest.Length : 0);
                     if (score < bestScore)
                     {
                         best = i;
